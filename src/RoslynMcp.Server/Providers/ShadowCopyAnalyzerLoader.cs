@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using System.Composition;
 using System.Diagnostics;
 using System.Reflection;
@@ -100,6 +101,12 @@ internal sealed class ShadowCopyAnalyzerLoader : IAnalyzerAssemblyLoader
         catch (ArgumentException)
         {
             return false;
+        }
+        catch (Win32Exception ex)
+        {
+            // Windows can reuse a server PID for a protected process.
+            Log.Warning(ex, "Could not inspect process {OwnerProcessId}, keeping its analyzer shadow folder", pid);
+            return true;
         }
     }
 

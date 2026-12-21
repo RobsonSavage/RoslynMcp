@@ -16,6 +16,30 @@ public sealed class AnalyzerShadowCopyTest
     private static readonly object s_locatorLock = new();
 
     [Fact]
+    public void SweepAbandoned_PreservesInaccessibleProcessAndRemovesDeadProcess()
+    {
+        if (!OperatingSystem.IsWindows())
+            return;
+
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            // Windows denies process handle access to the Idle process (PID 0).
+            var inaccessible = root.CreateSubdirectory("0");
+            var dead = root.CreateSubdirectory(int.MaxValue.ToString());
+
+            _ = new ShadowCopyAnalyzerLoader(root.FullName, Environment.ProcessId);
+
+            Assert.True(Directory.Exists(inaccessible.FullName));
+            Assert.False(Directory.Exists(dead.FullName));
+        }
+        finally
+        {
+            root.Delete(recursive: true);
+        }
+    }
+
+    [Fact]
     public async Task LoadedAnalyzer_CanBeDeleted()
     {
         lock (s_locatorLock)
