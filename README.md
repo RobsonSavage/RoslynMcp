@@ -33,7 +33,8 @@ Publish the server to a user-local location (`%LOCALAPPDATA%\RoslynMcp`):
 .\publish-local.ps1
 ```
 
-Output: `%LOCALAPPDATA%\RoslynMcp\RoslynMcp.Server.exe` (framework-dependent, plus dependencies).
+Output: `%LOCALAPPDATA%\RoslynMcp\versions\<timestamp>` (framework-dependent, plus dependencies), and
+`%LOCALAPPDATA%\RoslynMcp\RoslynMcp.Server.exe`, the launcher that starts the newest version.
 
 After a successful publish, `configure-clients.ps1` configures the user-scoped Claude Code
 and Codex MCP entries and removes the retired bootstrap environment variable from earlier
@@ -253,36 +254,19 @@ source changes has no effect until you re-publish. Run every command from the ro
 # 1. Get the change
 git pull
 
-# 2. Close Claude Code and Codex, then confirm nothing still holds the exe
-Get-Process RoslynMcp.Server -ErrorAction SilentlyContinue | Stop-Process -Force
-
-# 3. Keep a rollback copy
-$d = Join-Path $env:LOCALAPPDATA 'RoslynMcp'
-if (Test-Path $d) { Copy-Item $d "$d.bak" -Recurse -Force }
-
-# 4. Clean the install directory, preserving log history
-if (Test-Path $d) {
-    Get-ChildItem $d -Force |
-        Where-Object { $_.Name -notin @('logs','extension.log') } |
-        Remove-Item -Recurse -Force
-}
-
-# 5. Re-publish (this also re-runs configure-clients.ps1)
+# 2. Re-publish (this also re-runs configure-clients.ps1)
 .\publish-local.ps1
 
-# 6. Restart Claude Code and Codex
+# 3. Restart Claude Code and Codex
 ```
 
-Steps 2 and 4 are the ones people skip and regret:
+You do not have to close the clients first. Each publish goes into a new folder,
+`%LOCALAPPDATA%\RoslynMcp\versions\<timestamp>`, and `RoslynMcp.Server.exe` is then pointed at it. A
+running server keeps the files of its own version. A later publish deletes the versions that no
+server uses.
 
-- **Step 2**: with a client still running, the exe is locked, `dotnet publish` fails partway, and
-  you are left with new DLLs beside an old exe - which fails later, in confusing ways.
-- **Step 4**: `dotnet publish -o` overwrites same-named files but never deletes orphans, so the
-  install directory accumulates stale assemblies across upgrades.
-
-If step 5 fails, roll back with
-`Remove-Item $d -Recurse -Force; Rename-Item "$d.bak" $d`. Delete the `.bak` once the new build
-looks right.
+To roll back, check out the earlier commit and run `publish-local.ps1` again. A commit from before the
+`versions` folder existed overwrites the launcher, so close the clients first for one of those.
 
 ### What the re-publish changes
 
@@ -291,7 +275,7 @@ looks right.
 current is left alone, obsolete bootstrap forwarding is removed, and unrelated MCP environment
 entries are preserved. Nothing else in those files is touched.
 
-Both clients read MCP configuration only at startup, so the restart in step 6 is what actually
+Both clients read MCP configuration only at startup, so the restart in step 3 is what actually
 picks up the new server. Per-solution state in `.roslyn-mcp-data\` is untouched by an update.
 
 ### Verify the update landed
@@ -299,8 +283,8 @@ picks up the new server. Per-solution state in `.roslyn-mcp-data\` is untouched 
 The server has no `--version` flag. Read the versions out of the install directory instead:
 
 ```powershell
-$d = Join-Path $env:LOCALAPPDATA 'RoslynMcp'
-Get-ChildItem $d -Filter 'ModelContextProtocol*.dll' |
+$d = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'RoslynMcp\versions') -Directory | Sort-Object Name | Select-Object -Last 1
+Get-ChildItem $d.FullName -Filter 'ModelContextProtocol*.dll' |
     Select-Object Name, @{n='Version';e={$_.VersionInfo.ProductVersion}}
 ```
 

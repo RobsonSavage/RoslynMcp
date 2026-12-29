@@ -264,7 +264,7 @@ function Set-TomlSetting {
 
     $single = [regex]::Matches(
         $Section,
-        '(?m)^(?<indent>[ \t]*)' + $escapedName + '[ \t]*=[ \t]*(?:\[[^\]\r\n]*\]|"(?:[^"\\\r\n]|\\.)*"|[^\r\n]*)[ \t]*$')
+        '(?m)^(?<indent>[ \t]*)' + $escapedName + '[ \t]*=[ \t]*(?:\[[^\]\r\n]*\]|"(?:[^"\\\r\n]|\\.)*"|[^\r\n]*)[ \t]*(?=\r?$)')
     if ($present.Count -ne $single.Count) {
         throw "Codex roslyn MCP $Name must be a single-line value: $Path"
     }
@@ -327,7 +327,7 @@ function Update-CodexConfig {
     $updatedSection = $sectionMatch.Value
     $envMatches = [regex]::Matches(
         $updatedSection,
-        '(?m)^(?<indent>[ \t]*)env_vars[ \t]*=[ \t]*\[(?<items>[^\]\r\n]*)\][ \t]*$')
+        '(?m)^(?<indent>[ \t]*)env_vars[ \t]*=[ \t]*\[(?<items>[^\]\r\n]*)\][ \t]*(?=\r?$)')
     if ($envMatches.Count -gt 1) {
         throw "Codex roslyn MCP configuration contains more than one env_vars setting: $Path"
     }

@@ -145,6 +145,15 @@ command = "other-server"
     Assert-True ($newCodex.Contains("[mcp_servers.roslyn]")) "Missing Codex configuration is created"
     Assert-True (-not $newCodex.Contains("env_vars")) "New Codex entry has no bootstrap whitelist"
 
+    # A new file gets the platform newline, so on Windows the next run reads a CRLF section.
+    $crlf = [string][char]13 + [char]10
+    $crlfCodex = $codexFixture.Replace($crlf, "`n").Replace("`n", $crlf)
+    [IO.File]::WriteAllText((Join-Path $newProfilePath ".codex\config.toml"), $crlfCodex, [Text.UTF8Encoding]::new($false))
+    Invoke-ConfigScript -ScriptPath $scriptPath -ProfilePath $newProfilePath
+    $crlfCodex = [IO.File]::ReadAllText((Join-Path $newProfilePath ".codex\config.toml"))
+    Assert-True ($crlfCodex.Contains('command = "' + $script:serverPath.Replace('\', '\\') + '"' + $crlf)) "A CRLF Codex section is migrated"
+    Assert-True ($crlfCodex.Contains('env_vars = ["EXISTING_VAR"]' + $crlf)) "A CRLF Codex whitelist is cleaned"
+
     [void](New-Item -ItemType Directory -Path (Join-Path $plainProfilePath ".codex") -Force)
     [IO.File]::WriteAllText(
         (Join-Path $plainProfilePath ".claude.json"),

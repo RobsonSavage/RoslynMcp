@@ -54,10 +54,12 @@ configuration are captured when each client starts.
 This installs RoslynMcp.Server to:
 ```
 %LOCALAPPDATA%\RoslynMcp\
-├── RoslynMcp.Server.exe
-├── RoslynMcp.Core.dll
-├── RoslynMcp.Shared.dll
-└── ... (all dependencies)
+├── RoslynMcp.Server.exe        (launcher for the newest version)
+└── versions\<timestamp>\
+    ├── RoslynMcp.Server.dll
+    ├── RoslynMcp.Core.dll
+    ├── RoslynMcp.Shared.dll
+    └── ... (all dependencies)
 ```
 
 **Typical path**: `%LOCALAPPDATA%\RoslynMcp\`
@@ -366,37 +368,18 @@ by relative path, so the working directory matters.
 # 1. Get the change
 git pull
 
-# 2. Close Claude Code, then confirm nothing still holds the exe
-Get-Process RoslynMcp.Server -ErrorAction SilentlyContinue | Stop-Process -Force
-
-# 3. Keep a rollback copy
-$d = Join-Path $env:LOCALAPPDATA 'RoslynMcp'
-if (Test-Path $d) { Copy-Item $d "$d.bak" -Recurse -Force }
-
-# 4. Clean the install directory, preserving log history
-if (Test-Path $d) {
-    Get-ChildItem $d -Force |
-        Where-Object { $_.Name -notin @('logs','extension.log') } |
-        Remove-Item -Recurse -Force
-}
-
-# 5. Republish
+# 2. Republish
 .\publish-local.ps1
 
-# 6. Verify (see Check Version below)
+# 3. Verify (see Check Version below)
 
-# 7. Restart all Claude Code and Codex instances
+# 4. Restart all Claude Code and Codex instances
 ```
 
-Steps 2 and 4 are not optional:
-
-- **Step 2**: with Claude Code open the exe is locked, `dotnet publish` fails partway, and you
-  are left with new DLLs beside an old exe. That fails later, in confusing ways, rather than now.
-- **Step 4**: `dotnet publish -o` overwrites same-named files but never deletes orphans, so install
-  directories accumulate stale assemblies across upgrades.
-
-If step 5 fails, roll back with
-`Remove-Item $d -Recurse -Force; Rename-Item "$d.bak" $d`. Delete the `.bak` once step 6 looks right.
+You do not have to close the clients first. Each publish goes into a new `versions\<timestamp>` folder,
+and a running server keeps the files of its own version. A later publish deletes the versions that no
+server uses. To roll back, check out the earlier commit and run `publish-local.ps1` again. A commit from before the
+`versions` folder existed overwrites the launcher, so close the clients first for one of those.
 
 Note that the `Microsoft.Extensions.Hosting 10.0.10` floor requires the .NET 10 SDK. An older SDK
 fails at restore.
@@ -407,8 +390,8 @@ The server has no `--version` flag; it always resolves a solution first and exit
 cannot. Read the assembly versions from the install directory instead:
 
 ```powershell
-$d = Join-Path $env:LOCALAPPDATA 'RoslynMcp'
-Get-ChildItem $d -Filter 'ModelContextProtocol*.dll' |
+$d = Get-ChildItem (Join-Path $env:LOCALAPPDATA 'RoslynMcp\versions') -Directory | Sort-Object Name | Select-Object -Last 1
+Get-ChildItem $d.FullName -Filter 'ModelContextProtocol*.dll' |
     Select-Object Name, @{n='Version';e={$_.VersionInfo.ProductVersion}}
 ```
 
