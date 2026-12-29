@@ -12,6 +12,11 @@
       <ExcludeAssets>runtime</ExcludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
+    <!-- Not used directly: lifts the vulnerable version that Microsoft.VisualStudio.SDK brings in. -->
+    <PackageReference Include="MessagePack">
+      <ExcludeAssets>runtime</ExcludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
     <PackageReference Include="EmbedIO" />
   </ItemGroup>
 
