@@ -107,6 +107,9 @@ coordinated through the CallTool filter and `SolutionRuntime`:
 - **Disk staleness.** A `FileSystemWatcher` records changed paths; the next call refreshes those
   documents, or reloads the whole solution for structural changes. See "Keeping the index current"
   in the README.
+- **Cancelled requests.** A reload started by a tool call outlives that call's cancellation by up to
+  two minutes, so a client that times out can retry into the finished load. The cancelled tool does
+  not run. A cancelled `set_solution_root` or `set_solution_path` still rolls back.
 - **In-flight counting.** `_inFlight` stops a sweep unloading under a running call.
 - **Solution switching.** `SolutionRuntime` takes an exclusive lease while it switches the
   workspace, configuration and routed SQLite pool. Other tools and background graph rebuilds take
