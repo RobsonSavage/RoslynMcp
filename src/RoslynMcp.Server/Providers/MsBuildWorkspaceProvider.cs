@@ -46,6 +46,15 @@ public sealed class MsBuildWorkspaceProvider : IWorkspaceProvider, IAsyncDisposa
     // and the change is almost certainly a branch switch rather than an edit.
     private const int MaxDirtyBeforeFullReload = 200;
 
+    /// <summary>
+    /// How long a reload keeps running after its request is cancelled. Bounded because the reload
+    /// holds the locks every later call needs, so a hung one would block them all.
+    /// </summary>
+    internal TimeSpan CancelledReloadGrace { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Stops a reload that has outlived its request when the server shuts down.</summary>
+    internal CancellationToken ShutdownToken { get; set; }
+
     public bool HasSolution => _initialized && _workspace.CurrentSolution.ProjectIds.Count > 0;
     public Solution? CurrentSolution => _initialized ? _workspace.CurrentSolution : null;
 
@@ -383,6 +392,38 @@ public sealed class MsBuildWorkspaceProvider : IWorkspaceProvider, IAsyncDisposa
         }
     }
 
+    /// <summary>
+    /// Reloads the current solution on behalf of a request. Cancelling the request does not discard
+    /// the load: a client that times out retries, and the retry would start again from nothing.
+    /// Returns normally when the load finishes after a cancellation, so the caller must check
+    /// <paramref name="ct"/> before it runs the tool.
+    /// </summary>
+    private async Task ReloadForRequestAsync(CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+
+        using var loadCts = CancellationTokenSource.CreateLinkedTokenSource(ShutdownToken);
+        using var onCancelled = ct.Register(() =>
+        {
+            _logger.Information(
+                "Request cancelled during a solution reload; the reload continues for up to {GraceSeconds}s",
+                CancelledReloadGrace.TotalSeconds);
+            loadCts.CancelAfter(CancelledReloadGrace);
+        });
+
+        try
+        {
+            await ReloadSolutionAsync(_solutionPath, warmUp: false, loadCts.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested && !ShutdownToken.IsCancellationRequested)
+        {
+            _logger.Warning(
+                "Solution reload did not finish within {GraceSeconds}s of its request being cancelled; the next call starts a new one",
+                CancelledReloadGrace.TotalSeconds);
+            throw;
+        }
+    }
+
     // ── Disk staleness ──
 
     /// <summary>
@@ -453,7 +494,7 @@ public sealed class MsBuildWorkspaceProvider : IWorkspaceProvider, IAsyncDisposa
                 // gets the document list and compilation references right.
                 _logger.Information("Reloading solution: project or file structure changed on disk");
                 var sw = Stopwatch.StartNew();
-                await ReloadSolutionAsync(_solutionPath, warmUp: false, ct).ConfigureAwait(false);
+                await ReloadForRequestAsync(ct).ConfigureAwait(false);
                 _logger.Information("Solution reloaded after structural change in {ElapsedMs} ms", sw.ElapsedMilliseconds);
                 return;
             }
@@ -628,7 +669,7 @@ public sealed class MsBuildWorkspaceProvider : IWorkspaceProvider, IAsyncDisposa
 
         _logger.Information("Reloading workspace after idle unload: {SolutionPath}", _solutionPath);
         var sw = Stopwatch.StartNew();
-        await ReloadSolutionAsync(_solutionPath, warmUp: false, ct).ConfigureAwait(false);
+        await ReloadForRequestAsync(ct).ConfigureAwait(false);
         _logger.Information("Workspace reloaded in {ElapsedMs} ms", sw.ElapsedMilliseconds);
     }
 

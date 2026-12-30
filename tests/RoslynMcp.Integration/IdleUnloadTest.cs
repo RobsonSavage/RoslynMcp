@@ -128,6 +128,63 @@ public sealed class IdleUnloadTest
     }
 
     /// <summary>
+    /// A client that times out cancels its call and retries. The reload the call started must
+    /// survive that, or a load slower than the client's timeout never completes.
+    /// </summary>
+    [Fact]
+    public async Task CancelledRequest_LeavesItsReloadForTheNextCall()
+    {
+        await using var provider = await CreateProviderAsync();
+        Assert.True(await provider.UnloadAsync());
+
+        using var cts = new CancellationTokenSource();
+        var cancelled = provider.BeginRequestAsync(needsWorkspace: true, cts.Token);
+        Assert.False(cancelled.IsCompleted, "the reload finished before it could be cancelled");
+        cts.Cancel();
+        await cancelled;
+        provider.ExitRequest();
+
+        // ProjectId is a fresh GUID on every load, so an unchanged id proves the retry reused it.
+        Assert.True(provider.IsLoaded);
+        var loaded = provider.CurrentSolution!.ProjectIds[0];
+        await provider.BeginRequestAsync(needsWorkspace: true);
+        provider.ExitRequest();
+        Assert.Equal(loaded, provider.CurrentSolution!.ProjectIds[0]);
+    }
+
+    /// <summary>
+    /// A reload that outlives its request holds the locks later calls need, so it has to stop when
+    /// its grace period ends or the server shuts down, and the next call has to be able to load.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReloadThatOutlivesItsRequest_StopsAtTheGraceLimitOrShutdown(bool shutdown)
+    {
+        await using var provider = await CreateProviderAsync();
+        Assert.True(await provider.UnloadAsync());
+
+        using var request = new CancellationTokenSource();
+        using var stopping = new CancellationTokenSource();
+        provider.ShutdownToken = stopping.Token;
+        if (!shutdown)
+            provider.CancelledReloadGrace = TimeSpan.Zero;
+
+        var cancelled = provider.BeginRequestAsync(needsWorkspace: true, request.Token);
+        Assert.False(cancelled.IsCompleted, "the reload finished before it could be cancelled");
+        request.Cancel();
+        if (shutdown)
+            stopping.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+        Assert.False(provider.IsLoaded);
+
+        provider.ShutdownToken = CancellationToken.None;
+        await provider.EnsureLoadedAsync(CancellationToken.None);
+        Assert.True(provider.IsLoaded);
+    }
+
+    /// <summary>
     /// A server on a 30 minute threshold cycles several times a day. If each reload retained part
     /// of the previous workspace the memory problem would come back slowly, so assert the unloaded
     /// baseline does not drift upward across cycles.

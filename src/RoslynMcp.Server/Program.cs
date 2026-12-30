@@ -268,6 +268,9 @@ try
                 if (needsWorkspace)
                     await workspaceProvider.SyncPendingChangesAsync(ct);
 
+                // A reload finishes even when its request is cancelled, but the tool must not run.
+                ct.ThrowIfCancellationRequested();
+
                 try
                 {
                     return await next(context, ct);
@@ -290,7 +293,10 @@ try
 
     // ── Run ──
 
-    await builder.Build().RunAsync();
+    var host = builder.Build();
+    workspaceProvider.ShutdownToken =
+        host.Services.GetRequiredService<IHostApplicationLifetime>().ApplicationStopping;
+    await host.RunAsync();
 }
 catch (Exception ex)
 {
